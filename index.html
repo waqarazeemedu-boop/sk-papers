@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src https://xhyyoqparlpyssrgwrjf.supabase.co; connect-src https://xhyyoqparlpyssrgwrjf.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Papers</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="home">
+  <header>
+    <h1>Shaista's Kitchen papers</h1>
+    <p id="sub" class="muted"></p>
+    <nav id="shops" class="tabs" hidden></nav>
+    <nav id="views" class="tabs" hidden>
+      <button type="button" data-view="papers" class="on">Papers</button>
+      <button type="button" data-view="needed">Still needed</button>
+    </nav>
+  </header>
+  <p id="msg" class="msg">Opening…</p>
+  <section id="list"></section>
+</main>
+<section id="viewer" hidden>
+  <div class="bar">
+    <button type="button" id="back" aria-label="Back">‹ Back</button>
+    <div class="ttl"><strong id="vtitle"></strong><span id="vsub"></span></div>
+    <button type="button" id="zout" aria-label="Smaller">−</button>
+    <button type="button" id="zin" aria-label="Bigger">+</button>
+  </div>
+  <div id="pages"></div>
+</section>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
