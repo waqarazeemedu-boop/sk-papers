@@ -1,4 +1,4 @@
-// Papers viewer for Shaista's Kitchen, opened from the Telegram bot. v1, 2026-12-26.
+// Papers viewer for Shaista's Kitchen, opened from the Telegram bot. v2 CANDIDATE, 2026-12-26.
 // All text is put on the page as plain text; nothing from the server is treated as HTML.
 (function () {
   "use strict";
@@ -7,7 +7,7 @@
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var $ = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  var data = null, loadedAt = 0, shop = 0, view = "papers", zoom = 1, busy = null, listTop = 0;
+  var data = null, loadedAt = 0, shop = 0, ownShop = 0, view = "papers", zoom = 1, busy = null, listTop = 0;
 
   function nice(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "")); return m ? m[3] + "-" + MON[+m[2] - 1] + "-" + m[1] : ""; }
   function daysLeft(iso) { return Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(data.today + "T00:00:00Z")) / 86400000); }
@@ -40,17 +40,38 @@
   }
   function stale() { return !data || Date.now() - loadedAt > (data.link_seconds || 900) * 1000 * 0.6; }
 
+  // Tabs only the owner's phone gets, and only when the server sent them.
+  function has(v) { return v === "papers" || v === "needed" || (v === "waiting" && Array.isArray(data.waiting)) || (v === "owner" && !!data.owner && Array.isArray(data.owner.shops) && data.owner.shops.length > 0); }
+  function current() { return view === "owner" ? data.owner.shops[ownShop] : data.shops[shop]; }
+
   function draw() {
-    var s = data.shops[shop], list = $("list");
+    if (!has(view)) view = "papers";
+    if (view === "owner" && ownShop >= data.owner.shops.length) ownShop = 0;
+    var s = current(), list = $("list"), many = 0;
     list.textContent = "";
-    $("sub").textContent = s.name + (data.as_of ? " · list checked " + nice(data.as_of) : "");
-    var shops = $("shops"); shops.textContent = ""; shops.hidden = data.shops.length < 2;
-    data.shops.forEach(function (x, i) {
-      var b = el("button", i === shop ? "on" : "", x.name); b.type = "button";
-      b.addEventListener("click", function () { shop = i; draw(); }); shops.appendChild(b);
+    Array.prototype.forEach.call($("views").children, function (b) { b.hidden = !has(b.getAttribute("data-view")); if (!b.hidden) many++; });
+    $("views").className = "tabs" + (many > 2 ? " many" : "");
+    var asOf = view === "owner" ? data.owner.as_of : data.as_of;
+    $("sub").textContent = view === "waiting" ? "Papers you sent that are not filed yet" : s.name + (asOf ? " · list checked " + nice(asOf) : "");
+    var choice = view === "owner" ? data.owner.shops : data.shops;
+    var shops = $("shops"); shops.textContent = ""; shops.hidden = view === "waiting" || choice.length < 2;
+    choice.forEach(function (x, i) {
+      var b = el("button", i === (view === "owner" ? ownShop : shop) ? "on" : "", x.name); b.type = "button";
+      b.addEventListener("click", function () { if (view === "owner") ownShop = i; else shop = i; draw(); }); shops.appendChild(b);
     });
     $("views").hidden = false;
     Array.prototype.forEach.call($("views").children, function (b) { b.className = b.getAttribute("data-view") === view ? "on" : ""; });
+    if (view === "waiting") {
+      if (!data.waiting.length) { say("Nothing is waiting."); return; }
+      say("");
+      data.waiting.forEach(function (w) {
+        var c = el("div", "card"), t = el("div", "t");
+        t.appendChild(el("b", "", w.what + (w.shop ? ", " + w.shop : "")));
+        t.appendChild(el("span", "", w.status + (w.sent ? " · sent " + nice(w.sent) : "")));
+        c.appendChild(t); list.appendChild(c);
+      });
+      return;
+    }
     if (view === "needed") {
       if (!s.needed.length) { say("Nothing is missing."); return; }
       say("");
@@ -64,30 +85,43 @@
       });
       return;
     }
-    if (!s.papers.length) { say("No papers yet."); return; }
+    var own = view === "owner";
+    if (!s.papers.length) { say(own ? "No papers on file here yet." : "No papers yet."); return; }
     say("");
     var group = null;
     s.papers.forEach(function (p) {
       if (p.group !== group) { group = p.group; list.appendChild(el("h2", "", group)); }
-      var c = el("button", "card"); c.type = "button";
+      var shut = own && p.state !== "ok";
+      var c = el(shut ? "div" : "button", "card"); if (!shut) c.type = "button";
       var t = el("div", "t"); t.appendChild(el("b", "", p.label));
-      if (p.valid_to) { var d = daysLeft(p.valid_to); t.appendChild(el("span", "pill" + (d <= 30 ? " soon" : ""), "Valid to " + nice(p.valid_to))); }
-      c.appendChild(t); c.appendChild(el("span", "go", "›"));
-      c.addEventListener("click", function () { open(p.id); });
+      if (own && (p.detail || p.day)) t.appendChild(el("span", "", [p.detail, nice(p.day)].filter(Boolean).join(", ")));
+      if (shut) t.appendChild(el("span", "", closedText(p)));
+      if (p.valid_to) { var d = daysLeft(p.valid_to); t.appendChild(el("span", "pill" + (d < 0 ? " over" : d <= 30 ? " soon" : ""), (d < 0 ? "Expired " : "Valid to ") + nice(p.valid_to))); }
+      c.appendChild(t);
+      if (!shut) { c.appendChild(el("span", "go", "›")); c.addEventListener("click", function () { open(p.id); }); }
       list.appendChild(c);
     });
   }
 
+  function closedText(p) {
+    if (p.state === "long") return "Too long to show here" + (data.owner.max_pages ? " (more than " + data.owner.max_pages + " pages)" : "") + ". It is on file.";
+    if (p.state === "kept") return "Kept in: " + (p.note || "another system");
+    if (p.state === "missing") return "Marked as held, but the file was not found.";
+    return "This paper cannot be shown here. It is on file.";
+  }
+
   function open(id) {
+    var own = view === "owner";
     var go = function () {
-      var p = data && data.shops[shop] && data.shops[shop].papers.filter(function (x) { return x.id === id; })[0];
+      var place = data && current();
+      var p = place && place.papers.filter(function (x) { return x.id === id; })[0];
       if (!p) return;
       zoom = 1;
       $("vtitle").textContent = p.label;
-      $("vsub").textContent = data.shops[shop].name + (p.valid_to ? " · valid to " + nice(p.valid_to) : "");
+      $("vsub").textContent = place.name + (own && p.detail ? " · " + p.detail : "") + (p.valid_to ? (daysLeft(p.valid_to) < 0 ? " · expired " : " · valid to ") + nice(p.valid_to) : "");
       var box = $("pages"); box.textContent = ""; box.scrollTop = 0;
-      if (p.pages.length && p.page_count > p.pages.length) box.appendChild(el("p", "", "A page is missing here. Send /docs in the chat and tap the blue code to get the full paper."));
-      if (!p.pages.length) box.appendChild(el("p", "", "This paper cannot be shown here yet. Send /docs in the chat and tap its blue code instead."));
+      if (p.pages.length && p.page_count > p.pages.length) box.appendChild(el("p", "", own ? "A page is missing here. Go back and open it again." : "A page is missing here. Send /docs in the chat and tap the blue code to get the full paper."));
+      if (!p.pages.length) box.appendChild(el("p", "", own ? "This paper cannot be shown right now. Please try again in a few minutes." : "This paper cannot be shown here yet. Send /docs in the chat and tap its blue code instead."));
       p.pages.forEach(function (u, i) {
         var im = el("img"); im.alt = p.label + ", page " + (i + 1); im.decoding = "async"; im.referrerPolicy = "no-referrer";
         im.addEventListener("error", function () { var n = el("p", "", "Page " + (i + 1) + " did not load. Go back and open it again."); box.replaceChild(n, im); });
